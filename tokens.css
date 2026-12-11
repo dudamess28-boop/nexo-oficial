@@ -1,0 +1,33 @@
+/* Tokens do Nexo: único lugar para ajustar cores, espaçamento e tipografia. */
+:root{
+  color-scheme:dark;
+
+  /* Cores */
+  --bg:#0F0A12;
+  --pk:#FF4D8D;
+  --or:#FF8A4C;
+  --yl:#FFC857;
+  --yl-soft:#FFE29A;
+  --tx:#FFF5F0;
+  --mu:#B9ABB2;
+
+  /* Superfícies translúcidas */
+  --surface:rgba(255,255,255,.05);
+  --surface-2:rgba(255,255,255,.08);
+  --line:rgba(255,255,255,.10);
+
+  /* Gradientes */
+  --g:linear-gradient(135deg,var(--pk) 0%,var(--or) 55%,var(--yl) 100%);
+  --gh:linear-gradient(90deg,var(--pk),var(--or) 55%,var(--yl));
+  --gh-grupo:linear-gradient(90deg,var(--pk),var(--or));
+
+  /* Espaçamento e raios */
+  --s1:8px;--s2:12px;--s3:16px;--s4:24px;--s5:32px;
+  --r-card:20px;
+  --r-ctl:14px;
+
+  /* Tipografia */
+  --ff-display:Orbitron,Impact,sans-serif;
+  --ff-body:'Space Grotesk',system-ui,sans-serif;
+  --fs-xs:11px;--fs-sm:13px;--fs-md:15px;--fs-lg:30px;--fs-xl:34px;
+}
