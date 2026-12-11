@@ -1,38 +1,179 @@
-<!DOCTYPE html>
-<html lang="pt-BR"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Nexo</title>
-<link rel="icon" type="image/png" sizes="32x32" href="assets/favicon-32.png">
-<link rel="icon" type="image/png" sizes="64x64" href="assets/favicon-64.png">
-<link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
-<link rel="preload" as="image" href="assets/logo.png">
-<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;800&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="css/tokens.css">
-<link rel="stylesheet" href="css/base.css">
-<link rel="stylesheet" href="css/components.css">
-</head><body>
-<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><linearGradient id="nx-g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FF4D8D"/><stop offset=".55" stop-color="#FF8A4C"/><stop offset="1" stop-color="#FFC857"/></linearGradient><linearGradient id="gi-g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="24"><stop offset="0" stop-color="#FF4D8D"/><stop offset=".55" stop-color="#FF8A4C"/><stop offset="1" stop-color="#FFC857"/></linearGradient></defs></svg>
-<div id="splash" aria-label="Nexo"><img src="assets/logo.png" width="320" height="117" alt=""></div>
-<div class="app" id="app"></div>
-<div class="ai" id="ai" hidden></div>
-<nav class="nav" id="nav" aria-label="Principal" hidden></nav>
-<!-- Scripts comuns (não módulos): os onclick inline dependem de funções globais. A ordem importa. -->
-<script src="js/firebase-config.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
-<script src="js/utils.js"></script>
-<script src="js/icons.js"></script>
-<script src="js/db.js"></script>
-<script src="js/store.js"></script>
-<script src="js/views/login.js"></script>
-<script src="js/views/onboarding.js"></script>
-<script src="js/views/home.js"></script>
-<script src="js/views/expenses.js"></script>
-<script src="js/views/goals.js"></script>
-<script src="js/views/group.js"></script>
-<script src="js/views/profile.js"></script>
-<script src="js/assistant.js"></script>
-<script src="js/app.js"></script>
-<script src="js/splash.js"></script>
-</body></html>
+import React, { useEffect, useMemo, useState } from 'react';
+import {
+  SafeAreaView, View, Text, TextInput, Pressable, ScrollView, StyleSheet,
+  StatusBar, Alert, KeyboardAvoidingView, Platform, Image
+} from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useFonts } from 'expo-font';
+import { Orbitron_600SemiBold, Orbitron_800ExtraBold } from '@expo-google-fonts/orbitron';
+import { SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold } from '@expo-google-fonts/space-grotesk';
+
+const C = { bg:'#0F0A12', pink:'#FF4D8D', orange:'#FF8A4C', yellow:'#FFC857',
+  yellowSoft:'#FFE29A', text:'#FFF5F0', muted:'#B9ABB2', surface:'rgba(255,255,255,0.05)',
+  surface2:'rgba(255,255,255,0.08)', line:'rgba(255,255,255,0.10)' };
+const TABS = [{id:'home',icon:'◈',label:'Início'},{id:'exp',icon:'⇅',label:'Gastos'},
+  {id:'goals',icon:'◎',label:'Metas'},{id:'group',icon:'⬡',label:'Grupo'},{id:'profile',icon:'☺',label:'Perfil'}];
+const money = v => (Number(v)||0).toLocaleString('pt-BR',{style:'currency',currency:'BRL'});
+const uid = () => `${Date.now()}_${Math.random().toString(36).slice(2,8)}`;
+const initial = { user:null, email:'', profile:null, income:0, incomes:[], fixed:[], vari:[], goals:[], groups:[], movements:[] };
+
+function Btn({children,onPress,outline=false,small=false,style}) {
+  return <Pressable onPress={onPress} style={[styles.btnWrap,outline&&styles.outline,small&&{paddingVertical:9,paddingHorizontal:12},style]}>
+    {outline ? <Text style={styles.btnOutlineText}>{children}</Text> :
+      <LinearGradient colors={[C.pink,C.orange,C.yellow]} start={{x:0,y:0}} end={{x:1,y:1}} style={styles.btnGrad}><Text style={styles.btnText}>{children}</Text></LinearGradient>}
+  </Pressable>;
+}
+function Card({children,hero=false,style}) {
+  return <View style={[styles.card,hero&&styles.hero,style]}>{children}</View>;
+}
+function Field({label,value,onChangeText,placeholder,keyboardType='default',secureTextEntry=false}) {
+  return <View style={{marginBottom:12}}>{label ? <Text style={styles.fieldLabel}>{label}</Text>:null}
+    <TextInput value={value} onChangeText={onChangeText} placeholder={placeholder} placeholderTextColor="#8D7F87"
+      keyboardType={keyboardType} secureTextEntry={secureTextEntry} style={styles.input}/></View>;
+}
+function Heading({title,action,onAction}) {
+  return <View style={styles.row}><Text style={styles.sectionTitle}>{title}</Text>{action?<Pressable onPress={onAction}><Text style={styles.action}>{action}</Text></Pressable>:null}</View>;
+}
+function Progress({value,total,color}) {
+  const p=Math.max(0,Math.min(1,total>0?value/total:0));
+  return <View style={styles.progress}><LinearGradient colors={color||[C.pink,C.orange,C.yellow]} style={{height:8,width:`${p*100}%`,borderRadius:8}}/></View>;
+}
+
+export default function App() {
+  const [fontsLoaded] = useFonts({ Orbitron_600SemiBold, Orbitron_800ExtraBold, SpaceGrotesk_400Regular, SpaceGrotesk_500Medium, SpaceGrotesk_700Bold });
+  const [data,setData]=useState(initial),[ready,setReady]=useState(false),[tab,setTab]=useState('home');
+  const [authMode,setAuthMode]=useState('in'),[name,setName]=useState(''),[email,setEmail]=useState(''),[password,setPassword]=useState('');
+  const [modal,setModal]=useState(null),[draft,setDraft]=useState({}),[assistant,setAssistant]=useState(false),[chat,setChat]=useState([]);
+  const [filter,setFilter]=useState('vari');
+  useEffect(()=>{(async()=>{try{const raw=await AsyncStorage.getItem('nexo');if(raw)setData({...initial,...JSON.parse(raw)});}catch(e){}setReady(true)})()},[]);
+  useEffect(()=>{if(ready)AsyncStorage.setItem('nexo',JSON.stringify(data)).catch(()=>{});},[data,ready]);
+  const set=(k,v)=>setData(d=>({...d,[k]:v}));
+  const allExpenses=useMemo(()=>[...(data.fixed||[]),...(data.vari||[])], [data.fixed,data.vari]);
+  const totalSpent=allExpenses.reduce((a,x)=>a+(Number(x.value)||0),0);
+  const totalIncome=(data.incomes||[]).reduce((a,x)=>a+(Number(x.value)||0),0) || Number(data.income)||0;
+  const balance=totalIncome-totalSpent;
+  const updateDraft=(k,v)=>setDraft(d=>({...d,[k]:v}));
+  const open=(type,item=null)=>{setDraft(item?{...item}:{type:'vari',date:new Date().toISOString().slice(0,10)});setModal(type);};
+  const saveExpense=()=>{
+    const value=Number(String(draft.value||'').replace(',','.'));
+    if(!draft.title?.trim()||!value||value<=0){Alert.alert('Confira os dados','Informe uma descrição e um valor válido.');return;}
+    const key=draft.type==='fixed'?'fixed':'vari';
+    const item={id:draft.id||uid(),title:draft.title.trim(),value,category:draft.category||'Outros',date:draft.date||new Date().toISOString().slice(0,10),paid:!!draft.paid};
+    setData(d=>({...d,[key]:draft.id?(d[key]||[]).map(x=>x.id===draft.id?item:x):[item,...(d[key]||[])]}));
+    setModal(null);
+  };
+  const deleteExpense=id=>Alert.alert('Excluir gasto?','Essa ação não pode ser desfeita.',[
+    {text:'Cancelar',style:'cancel'},{text:'Excluir',style:'destructive',onPress:()=>setData(d=>({...d,fixed:d.fixed.filter(x=>x.id!==id),vari:d.vari.filter(x=>x.id!==id)}))}
+  ]);
+  const saveGoal=()=>{
+    const target=Number(String(draft.target||'').replace(',','.'));
+    if(!draft.title?.trim()||!target||target<=0){Alert.alert('Confira os dados','Informe o nome e o valor da meta.');return;}
+    const g={id:draft.id||uid(),title:draft.title.trim(),target,saved:Number(draft.saved)||0,icon:draft.icon||'◎'};
+    setData(d=>({...d,goals:draft.id?d.goals.map(x=>x.id===draft.id?g:x):[g,...d.goals]}));setModal(null);
+  };
+  const contribute=(g,amount)=>{const v=Number(String(amount).replace(',','.'));if(!v||v<=0)return;setData(d=>({...d,goals:d.goals.map(x=>x.id===g.id?{...x,saved:x.saved+v}:x)}));};
+  const auth=()=>{
+    if(!email.includes('@')||password.length<6){Alert.alert('Dados inválidos','Informe um e-mail válido e uma senha com pelo menos 6 caracteres.');return;}
+    const n=authMode==='up'?(name.trim()||email.split('@')[0]):(data.user||email.split('@')[0]);
+    setData(d=>({...d,user:n,email,profile:d.profile||null}));
+    if(authMode==='up'||!data.profile)setModal('onboarding');
+  };
+  const finishOnboarding=()=>{setData(d=>({...d,user:name.trim()||d.user,profile:{regular:draft.regular||'fixa'},income:Number(draft.income)||0,incomes:Number(draft.income)>0?[{id:uid(),value:Number(draft.income),title:'Renda inicial'}]:[] }));setModal(null);};
+  const logout=()=>Alert.alert('Sair da conta?','Os dados permanecem salvos neste aparelho.',[{text:'Cancelar',style:'cancel'},{text:'Sair',onPress:()=>{setData(d=>({...d,user:null}));setTab('home');}}]);
+  const addGroup=()=>{if(!draft.title?.trim())return;setData(d=>({...d,groups:[{id:uid(),title:draft.title,members:[d.user||'Você'],target:Number(draft.target)||0,contributed:0,messages:[]} ,...d.groups]}));setModal(null);};
+  const sendMessage=(text)=>{if(!text.trim())return;setChat(c=>[...c,{text:text.trim(),from:'Você'}]);setDraft(d=>({...d,message:''}));};
+  const assistantReply=(q)=>{
+    const lower=q.toLowerCase();let answer='Posso ajudar a organizar suas finanças. Experimente perguntar sobre seu saldo, gastos ou metas.';
+    if(lower.includes('saldo'))answer=`Seu saldo estimado é ${money(balance)}.`;
+    else if(lower.includes('gasto')||lower.includes('despesa'))answer=`Você registrou ${money(totalSpent)} em gastos.`;
+    else if(lower.includes('meta'))answer=`Você tem ${data.goals.length} meta(s) cadastrada(s).`;
+    setChat(c=>[...c,{text:q,from:'Você'},{text:answer,from:'Nexo'}]);setDraft(d=>({...d,question:''}));
+  };
+
+  if(!ready || !fontsLoaded)return <SafeAreaView style={styles.safe}><Text style={styles.muted}>Carregando NEXO…</Text></SafeAreaView>;
+  if(!data.user)return <SafeAreaView style={styles.safe}><StatusBar barStyle="light-content" backgroundColor={C.bg}/>
+    <ScrollView contentContainerStyle={styles.login}><Image source={require("./assets/logo.png")} style={styles.loginLogo} resizeMode="contain"/><Text style={styles.subbrand}>SMART FINANCE</Text>
+      <Text style={styles.loginTitle}>{authMode==='in'?'Bem-vindo de volta':'Crie sua conta'}</Text>
+      <Text style={styles.muted}>Seu dinheiro, suas escolhas, mais clareza.</Text>
+      {authMode==='up'?<Field label="Nome" value={name} onChangeText={setName} placeholder="Como podemos te chamar?"/>:null}
+      <Field label="E-mail" value={email} onChangeText={setEmail} placeholder="seu@email.com" keyboardType="email-address"/>
+      <Field label="Senha" value={password} onChangeText={setPassword} placeholder="Mínimo de 6 caracteres" secureTextEntry/>
+      <Btn onPress={auth}>{authMode==='in'?'Entrar':'Criar conta'}</Btn>
+      <Btn outline onPress={()=>setAuthMode(authMode==='in'?'up':'in')}>{authMode==='in'?'Criar uma conta':'Já tenho uma conta'}</Btn>
+      <Text style={styles.tiny}>Modo local: seus dados ficam armazenados neste dispositivo.</Text>
+    </ScrollView></SafeAreaView>;
+
+  const Header=()=> <View style={styles.header}><View><Image source={require("./assets/logo.png")} style={styles.headerLogo} resizeMode="contain"/><Text style={styles.subbrand}>SMART FINANCE</Text></View>
+    <Pressable onPress={()=>setTab('profile')} style={styles.avatar}><Text style={styles.avatarText}>{(data.user||'N').slice(0,1).toUpperCase()}</Text></Pressable></View>;
+  const Home=()=> <><Card hero style={styles.totalCard}><Text style={styles.muted}>SALDO DISPONÍVEL</Text><Text style={styles.bigValue}>{money(balance)}</Text>
+      <Text style={styles.muted}>Visão geral das suas finanças</Text></Card>
+    <View style={styles.twoCol}><Card style={{flex:1}}><Text style={styles.muted}>RECEITAS</Text><Text style={[styles.metric,{color:C.yellowSoft}]}>{money(totalIncome)}</Text></Card>
+      <Card style={{flex:1}}><Text style={styles.muted}>GASTOS</Text><Text style={[styles.metric,{color:C.pink}]}>{money(totalSpent)}</Text></Card></View>
+    <Heading title="Movimentações recentes" action="+ Adicionar" onAction={()=>open('expense')}/>
+    {allExpenses.slice(0,5).map(x=><Pressable key={x.id} onPress={()=>open('expense',x)} style={styles.listItem}><Text style={styles.itemIcon}>↘</Text><View style={{flex:1}}><Text style={styles.itemTitle}>{x.title}</Text><Text style={styles.muted}>{x.category} · {x.date}</Text></View><Text style={styles.negative}>− {money(x.value)}</Text></Pressable>)}
+    {!allExpenses.length?<Card><Text style={styles.muted}>Nenhuma movimentação registrada ainda.</Text><Btn small onPress={()=>open('expense')}>Registrar primeiro gasto</Btn></Card>:null}
+    <Heading title="Suas metas"/>{data.goals.slice(0,3).map(g=><Card key={g.id}><View style={styles.row}><Text style={styles.itemTitle}>{g.icon} {g.title}</Text><Text style={styles.muted}>{Math.round(g.saved/g.target*100)}%</Text></View><Progress value={g.saved} total={g.target}/><Text style={styles.muted}>{money(g.saved)} de {money(g.target)}</Text></Card>)}
+  </>;
+  const Expenses=()=> <><Heading title="Gastos" action="+ Novo gasto" onAction={()=>open('expense')}/>
+    <View style={styles.segment}><Pressable onPress={()=>setFilter('vari')} style={[styles.segmentItem,filter==='vari'&&styles.segmentOn]}><Text style={styles.segmentText}>Variáveis</Text></Pressable><Pressable onPress={()=>setFilter('fixed')} style={[styles.segmentItem,filter==='fixed'&&styles.segmentOn]}><Text style={styles.segmentText}>Fixos</Text></Pressable></View>
+    <Card hero><Text style={styles.muted}>TOTAL REGISTRADO</Text><Text style={styles.bigValue}>{money((data[filter]||[]).reduce((a,x)=>a+x.value,0))}</Text></Card>
+    {(data[filter]||[]).map(x=><Pressable key={x.id} onPress={()=>open('expense',x)} onLongPress={()=>deleteExpense(x.id)} style={styles.listItem}><Text style={styles.itemIcon}>◉</Text><View style={{flex:1}}><Text style={styles.itemTitle}>{x.title}</Text><Text style={styles.muted}>{x.category} · {x.date}</Text></View><View style={{alignItems:'flex-end'}}><Text style={styles.negative}>{money(x.value)}</Text><Text style={styles.tiny}>Toque para editar</Text></View></Pressable>)}
+    {!(data[filter]||[]).length?<Card><Text style={styles.muted}>Nenhum gasto nesta categoria.</Text></Card>:null}
+  </>;
+  const Goals=()=> <><Heading title="Metas financeiras" action="+ Nova meta" onAction={()=>open('goal')}/>
+    {data.goals.map(g=><Card key={g.id}><View style={styles.row}><Text style={styles.goalTitle}>{g.icon} {g.title}</Text><Pressable onPress={()=>Alert.alert('Excluir meta?','Deseja remover esta meta?', [{text:'Cancelar'},{text:'Excluir',style:'destructive',onPress:()=>set('goals',data.goals.filter(x=>x.id!==g.id))}])}><Text style={styles.muted}>•••</Text></Pressable></View>
+      <Text style={styles.bigValue}>{money(g.saved)}</Text><Progress value={g.saved} total={g.target}/><View style={styles.row}><Text style={styles.muted}>Objetivo: {money(g.target)}</Text><Text style={styles.muted}>{Math.min(100,Math.round(g.saved/g.target*100))}%</Text></View>
+      <Btn small onPress={()=>{setDraft({amount:'',goalId:g.id});setModal('contribute')}}>＋ Contribuir</Btn></Card>)}
+    {!data.goals.length?<Card><Text style={styles.muted}>Defina objetivos e acompanhe seu progresso.</Text><Btn onPress={()=>open('goal')}>Criar primeira meta</Btn></Card>:null}
+  </>;
+  const Groups=()=> <><Heading title="Grupos" action="+ Criar grupo" onAction={()=>open('group')}/>
+    <Card hero><Text style={styles.itemTitle}>Planejem juntos</Text><Text style={styles.muted}>Organize objetivos compartilhados e acompanhe contribuições.</Text></Card>
+    {data.groups.map(g=><Card key={g.id}><Text style={styles.goalTitle}>⬡ {g.title}</Text><Text style={styles.muted}>{g.members.length} participante(s)</Text><Text style={styles.metric}>{money(g.contributed)} {g.target?`/ ${money(g.target)}`:''}</Text><Progress value={g.contributed} total={g.target}/></Card>)}
+    {!data.groups.length?<Card><Text style={styles.muted}>Você ainda não participa de nenhum grupo.</Text><Btn onPress={()=>open('group')}>Criar grupo</Btn></Card>:null}
+  </>;
+  const Profile=()=> <><Heading title="Perfil"/>
+    <Card hero><View style={styles.profileRow}><View style={styles.avatarLarge}><Text style={styles.avatarText}>{data.user.slice(0,1).toUpperCase()}</Text></View><View><Text style={styles.goalTitle}>{data.user}</Text><Text style={styles.muted}>{data.email}</Text></View></View></Card>
+    <Card><Text style={styles.itemTitle}>Resumo financeiro</Text><View style={styles.row}><Text style={styles.muted}>Receitas</Text><Text style={styles.positive}>{money(totalIncome)}</Text></View><View style={styles.row}><Text style={styles.muted}>Gastos</Text><Text style={styles.negative}>{money(totalSpent)}</Text></View><View style={styles.row}><Text style={styles.muted}>Saldo</Text><Text style={styles.goalTitle}>{money(balance)}</Text></View></Card>
+    <Card><Text style={styles.itemTitle}>Dados neste dispositivo</Text><Text style={styles.muted}>As informações são salvas localmente usando o armazenamento do aplicativo.</Text><Btn outline onPress={()=>Alert.alert('Exportação','A exportação de dados será adicionada na próxima etapa.')}>Exportar dados</Btn></Card>
+    <Card><Btn outline onPress={logout}>Sair da conta</Btn></Card>
+  </>;
+
+  return <SafeAreaView style={styles.safe}><StatusBar barStyle="light-content" backgroundColor={C.bg}/>
+    <View pointerEvents="none" style={styles.ambient}>
+      <LinearGradient colors={['rgba(255,77,141,0.20)','rgba(255,77,141,0)']} style={styles.glowTop}/>
+      <LinearGradient colors={['rgba(255,138,76,0.16)','rgba(255,138,76,0)']} style={styles.glowBottom}/>
+    </View>
+    <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
+      <View style={styles.screen}><Header/>
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.content}>
+          {tab==='home'?<Home/>:tab==='exp'?<Expenses/>:tab==='goals'?<Goals/>:tab==='group'?<Groups/>:<Profile/>}
+        </ScrollView>
+        <View style={styles.bottomNav}>{TABS.map(t=><Pressable key={t.id} onPress={()=>setTab(t.id)} style={[styles.navItem,tab===t.id&&styles.navActive]}><Text style={[styles.navIcon,tab===t.id&&{color:C.yellow}]}>{t.icon}</Text><Text style={[styles.navLabel,tab===t.id&&{color:C.text}]}>{t.label}</Text></Pressable>)}</View>
+        <Pressable style={styles.aiFab} onPress={()=>setAssistant(v=>!v)}><Text style={{fontSize:23}}>✦</Text></Pressable>
+        {assistant?<View style={styles.aiPanel}><View style={styles.row}><Text style={styles.goalTitle}>NEXO • Assistente</Text><Pressable onPress={()=>setAssistant(false)}><Text style={styles.muted}>Fechar ×</Text></Pressable></View>
+          <ScrollView style={{maxHeight:190}}>{chat.map((m,i)=><View key={i} style={[styles.chatBubble,m.from==='Você'&&styles.chatMe]}><Text style={styles.body}>{m.text}</Text></View>)}</ScrollView>
+          <View style={styles.row}><TextInput style={[styles.input,{flex:1,marginBottom:0}]} value={draft.question||''} onChangeText={v=>updateDraft('question',v)} placeholder="Pergunte sobre suas finanças…" placeholderTextColor="#8D7F87"/><Btn small onPress={()=>assistantReply(draft.question||'')}>Enviar</Btn></View>
+        </View>:null}
+      </View>
+    </KeyboardAvoidingView>
+    {modal?<View style={styles.modalShade}><View style={styles.modalCard}><ScrollView keyboardShouldPersistTaps="handled">
+      <View style={styles.row}><Text style={styles.modalTitle}>{modal==='expense'?'Gasto':modal==='goal'?'Nova meta':modal==='group'?'Novo grupo':modal==='onboarding'?'Vamos começar':modal==='contribute'?'Contribuir':'Detalhes'}</Text><Pressable onPress={()=>setModal(null)}><Text style={styles.muted}>Fechar ×</Text></Pressable></View>
+      {modal==='expense'?<><Field label="Descrição" value={draft.title||''} onChangeText={v=>updateDraft('title',v)} placeholder="Ex.: Mercado"/><Field label="Valor (R$)" value={String(draft.value??'')} onChangeText={v=>updateDraft('value',v)} keyboardType="decimal-pad"/><Text style={styles.fieldLabel}>Tipo</Text><View style={styles.segment}><Pressable onPress={()=>updateDraft('type','vari')} style={[styles.segmentItem,draft.type!=='fixed'&&styles.segmentOn]}><Text style={styles.segmentText}>Variável</Text></Pressable><Pressable onPress={()=>updateDraft('type','fixed')} style={[styles.segmentItem,draft.type==='fixed'&&styles.segmentOn]}><Text style={styles.segmentText}>Fixo</Text></Pressable></View><Field label="Categoria" value={draft.category||''} onChangeText={v=>updateDraft('category',v)} placeholder="Ex.: Alimentação"/><Field label="Data (AAAA-MM-DD)" value={draft.date||''} onChangeText={v=>updateDraft('date',v)}/><Btn onPress={saveExpense}>Salvar gasto</Btn>{draft.id?<Btn outline onPress={()=>deleteExpense(draft.id)}>Excluir gasto</Btn>:null}</>:null}
+      {modal==='goal'?<><Field label="Nome da meta" value={draft.title||''} onChangeText={v=>updateDraft('title',v)} placeholder="Ex.: Viagem"/><Field label="Valor desejado (R$)" value={String(draft.target||'')} onChangeText={v=>updateDraft('target',v)} keyboardType="decimal-pad"/><Field label="Valor já guardado (R$)" value={String(draft.saved||'')} onChangeText={v=>updateDraft('saved',v)} keyboardType="decimal-pad"/><Btn onPress={saveGoal}>Salvar meta</Btn></>:null}
+      {modal==='group'?<><Field label="Nome do grupo" value={draft.title||''} onChangeText={v=>updateDraft('title',v)} placeholder="Ex.: Viagem"/><Field label="Objetivo (R$)" value={String(draft.target||'')} onChangeText={v=>updateDraft('target',v)} keyboardType="decimal-pad"/><Btn onPress={addGroup}>Criar grupo</Btn></>:null}
+      {modal==='onboarding'?<><Text style={styles.muted}>Conte um pouco sobre sua renda para personalizar seu painel.</Text><Field label="Nome" value={name||data.user} onChangeText={setName}/><Field label="Renda mensal aproximada (R$)" value={String(draft.income||'')} onChangeText={v=>updateDraft('income',v)} keyboardType="decimal-pad"/><Btn onPress={finishOnboarding}>Concluir</Btn></>:null}
+      {modal==='contribute'?<><Field label="Valor da contribuição (R$)" value={draft.amount||''} onChangeText={v=>updateDraft('amount',v)} keyboardType="decimal-pad"/><Btn onPress={()=>{const g=data.goals.find(x=>x.id===draft.goalId);if(g)contribute(g,draft.amount);setModal(null)}}>Confirmar contribuição</Btn></>:null}
+    </ScrollView></View></View>:null}
+  </SafeAreaView>;
+}
+
+const styles=StyleSheet.create({
+ safe:{flex:1,backgroundColor:C.bg},ambient:{...StyleSheet.absoluteFillObject,overflow:'hidden'},glowTop:{position:'absolute',top:-80,left:-100,width:330,height:330,borderRadius:180},glowBottom:{position:'absolute',bottom:-80,right:-120,width:360,height:360,borderRadius:200},loginLogo:{width:232,height:85,alignSelf:'center',marginBottom:4},headerLogo:{width:112,height:42},screen:{flex:1,backgroundColor:'transparent',width:'100%',maxWidth:480,alignSelf:'center'},content:{paddingHorizontal:16,paddingBottom:110,maxWidth:480,width:'100%',alignSelf:'center'},
+ login:{flexGrow:1,justifyContent:'center',padding:24,maxWidth:480,width:'100%',alignSelf:'center'},brand:{fontFamily:'Orbitron_800ExtraBold',fontSize:36,fontWeight:'900',letterSpacing:4,color:C.text,textAlign:'center'},subbrand:{fontFamily:'Orbitron_600SemiBold',fontSize:10,letterSpacing:1.5,color:C.orange,textAlign:'center',marginBottom:28},
+ loginTitle:{fontSize:26,fontWeight:'700',color:C.text,textAlign:'center',marginBottom:8},muted:{fontFamily:'SpaceGrotesk_400Regular',color:C.muted,fontSize:13,lineHeight:19},tiny:{color:C.muted,fontSize:11,textAlign:'center',marginTop:18},
+ header:{paddingHorizontal:16,paddingTop:16,paddingBottom:16,flexDirection:'row',alignItems:'center',justifyContent:'space-between',maxWidth:480,width:'100%',alignSelf:'center'},brandSmall:{fontFamily:'Orbitron_800ExtraBold',fontSize:22,fontWeight:'900',letterSpacing:3,color:C.text},avatar:{width:38,height:38,borderRadius:20,backgroundColor:C.orange,alignItems:'center',justifyContent:'center'},avatarLarge:{width:54,height:54,borderRadius:28,backgroundColor:C.orange,alignItems:'center',justifyContent:'center'},avatarText:{color:'#1B1016',fontWeight:'900',fontSize:19},
+ card:{backgroundColor:C.surface,borderWidth:1,borderColor:C.line,borderRadius:20,padding:16,marginBottom:12,shadowColor:'#000',shadowOffset:{width:0,height:8},shadowOpacity:0.16,shadowRadius:18,elevation:3},hero:{borderColor:'rgba(255,138,76,0.38)',backgroundColor:'rgba(255,77,141,0.13)'},totalCard:{padding:24,marginTop:2,backgroundColor:'rgba(255,77,141,0.13)',borderColor:'rgba(255,138,76,0.38)'},bigValue:{fontFamily:'SpaceGrotesk_700Bold',fontSize:30,fontWeight:'700',color:C.text,marginVertical:9},metric:{fontSize:18,fontWeight:'700',color:C.text,marginTop:8},twoCol:{flexDirection:'row',gap:10,marginBottom:20},row:{flexDirection:'row',justifyContent:'space-between',alignItems:'center',gap:10},sectionTitle:{fontFamily:'SpaceGrotesk_500Medium',fontSize:14,fontWeight:'600',letterSpacing:1.2,color:C.muted,marginTop:18,marginBottom:12,textTransform:'uppercase'},action:{color:C.orange,fontWeight:'700',marginTop:18,marginBottom:12},fieldLabel:{fontSize:12,color:C.muted,marginBottom:6},input:{fontFamily:'SpaceGrotesk_400Regular',backgroundColor:'rgba(255,255,255,0.04)',borderColor:C.line,borderWidth:1,borderRadius:14,paddingHorizontal:13,paddingVertical:12,color:C.text,fontSize:15},
+ btnWrap:{borderRadius:14,overflow:'hidden',marginTop:8,marginBottom:6},btnGrad:{paddingVertical:13,paddingHorizontal:16,alignItems:'center'},btnText:{fontFamily:'SpaceGrotesk_700Bold',fontWeight:'800',color:'#160D12'},outline:{borderWidth:1,borderColor:C.line,backgroundColor:'transparent',paddingVertical:12,paddingHorizontal:16,alignItems:'center'},btnOutlineText:{fontFamily:'SpaceGrotesk_700Bold',fontWeight:'700',color:C.text},
+ listItem:{flexDirection:'row',alignItems:'center',gap:12,paddingVertical:12,borderBottomWidth:1,borderBottomColor:C.line},itemIcon:{width:42,height:42,borderRadius:14,backgroundColor:C.surface2,textAlign:'center',textAlignVertical:'center',fontSize:21,color:C.orange,overflow:'hidden',paddingTop:8},itemTitle:{fontFamily:'SpaceGrotesk_700Bold',fontSize:15,fontWeight:'700',color:C.text},goalTitle:{fontFamily:'SpaceGrotesk_700Bold',fontSize:17,fontWeight:'700',color:C.text},negative:{color:C.pink,fontWeight:'700'},positive:{color:C.yellowSoft,fontWeight:'700'},progress:{height:8,backgroundColor:C.surface2,borderRadius:8,overflow:'hidden',marginVertical:10},segment:{flexDirection:'row',backgroundColor:C.surface2,borderRadius:30,padding:4,marginBottom:14},segmentItem:{flex:1,paddingVertical:10,alignItems:'center',borderRadius:24},segmentOn:{backgroundColor:C.orange},segmentText:{color:C.text,fontWeight:'600'},bottomNav:{position:'absolute',bottom:0,left:0,right:0,backgroundColor:'rgba(15,10,18,0.94)',borderTopWidth:1,borderTopColor:C.line,flexDirection:'row',paddingBottom:Platform.OS==='ios'?18:8,paddingTop:4},navItem:{flex:1,alignItems:'center',justifyContent:'center',paddingVertical:6,borderRadius:14,marginHorizontal:3,minHeight:56},navActive:{backgroundColor:'rgba(255,255,255,0.045)',borderWidth:1,borderColor:'rgba(255,138,76,0.22)'},navIcon:{fontSize:20,color:C.muted},navLabel:{fontSize:10,color:C.muted,marginTop:3},aiFab:{position:'absolute',right:18,bottom:78,width:50,height:50,borderRadius:25,borderWidth:1,borderColor:C.orange,backgroundColor:'#281722',alignItems:'center',justifyContent:'center'},aiPanel:{position:'absolute',right:14,bottom:135,width:'90%',maxWidth:360,backgroundColor:'#1A111B',borderWidth:1,borderColor:C.orange,borderRadius:18,padding:14},chatBubble:{alignSelf:'flex-start',backgroundColor:C.surface2,padding:10,borderRadius:12,marginVertical:4,maxWidth:'88%'},chatMe:{alignSelf:'flex-end',backgroundColor:'rgba(255,77,141,0.2)'},body:{color:C.text,fontSize:13},profileRow:{flexDirection:'row',alignItems:'center',gap:14},modalShade:{position:'absolute',top:0,bottom:0,left:0,right:0,backgroundColor:'rgba(0,0,0,0.72)',justifyContent:'center',padding:18},modalCard:{maxHeight:'88%',backgroundColor:'#17101B',borderColor:'rgba(255,138,76,0.45)',borderWidth:1,borderRadius:22,padding:18},modalTitle:{fontSize:20,fontWeight:'800',color:C.text,marginBottom:16}
+});
